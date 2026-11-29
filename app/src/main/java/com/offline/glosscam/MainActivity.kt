@@ -1,14 +1,11 @@
 package com.offline.glosscam
 
 import android.Manifest
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
-import android.media.AudioManager
-import android.media.MediaActionSound
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Size
@@ -75,9 +72,6 @@ class MainActivity : ComponentActivity() {
     private var lastTap = 0L
     private lateinit var camExec: ExecutorService
 
-    private var shutter: MediaActionSound? = null
-    private var audio: AudioManager? = null
-
     private val askPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) enterCamera()
@@ -104,11 +98,6 @@ class MainActivity : ComponentActivity() {
         previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
         previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         camExec = Executors.newSingleThreadExecutor()
-
-        audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        shutter = try {
-            MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) }
-        } catch (t: Throwable) { null }
 
         btnStart.setOnClickListener { enterCamera() }
         btnDestroy.setOnClickListener { destroyEverything(true) }
@@ -150,15 +139,6 @@ class MainActivity : ComponentActivity() {
         })
     }
 
-    /** System camera shutter click. No permission, no storage, no network. */
-    private fun playShutter() {
-        try {
-            val s = shutter
-            if (s != null) s.play(MediaActionSound.SHUTTER_CLICK)
-            else audio?.playSoundEffect(AudioManager.FX_KEY_CLICK)
-        } catch (t: Throwable) { }
-    }
-
     override fun onStart() {
         super.onStart()
         try { startService(Intent(this, WipeService::class.java)) } catch (t: Throwable) { }
@@ -171,8 +151,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         destroyEverything(false)
-        try { shutter?.release() } catch (t: Throwable) { }
-        shutter = null
         try { camExec.shutdownNow() } catch (t: Throwable) { }
         super.onDestroy()
     }
@@ -271,7 +249,6 @@ class MainActivity : ComponentActivity() {
         val ic = capture ?: return
         if (busy) return
         busy = true
-        playShutter()
         ic.takePicture(camExec, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 var jpeg: ByteArray? = null

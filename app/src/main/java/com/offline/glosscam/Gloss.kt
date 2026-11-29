@@ -8,23 +8,24 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * Skin-only beauty + WET GLOSS engine (pure Kotlin, offline, no ML).
+ * Skin-only beauty + MAX OIL GLOSS engine (pure Kotlin, offline, no ML).
  *  - feathered YCrCb skin mask
  *  - edge-preserving surface blur (texture smoothing, features kept)
  *  - percentile-adaptive multi-scale specular: form sheen + hot spots + micro bumps
  *  - diffuse is DEEPENED so specular pops, then screen blend + additive glint cores
+ *  - CRANKED UP for maximum wet/oiled look
  */
 object Gloss {
 
-    // -------- tune me --------
-    var GLOSS_LEVEL = 1.20f   // 1.0 = dewy, 1.2 = oiled, 1.6 = soaked
-    var SMOOTH      = 0.92f
-    var DETAIL      = 0.12f
-    var SAT         = 1.22f
-    var CONTRAST    = 0.24f
-    var DEEPEN      = 0.10f
-    var CORE        = 0.80f
-    // -------------------------
+    // -------- MAX OIL TUNING --------
+    var GLOSS_LEVEL = 1.60f   // soaked/oiled
+    var SMOOTH      = 0.94f
+    var DETAIL      = 0.10f
+    var SAT         = 1.28f
+    var CONTRAST    = 0.32f
+    var DEEPEN      = 0.16f
+    var CORE        = 1.00f
+    // --------------------------------
 
     private const val EDGE_LO = 9f
     private const val EDGE_HI = 34f
@@ -94,12 +95,12 @@ object Gloss {
             var gg = og + (bg + dg * keep - og) * sm
             var b2 = ob + (bb + db * keep - ob) * sm
 
-            val form = ssPow(0.80f, 1.02f, big[i] * invHi, 2.2f)
-            val hot = ssPow(0.88f, 1.06f, small[i] * invHi, 2.6f)
+            val form = ssPow(0.75f, 1.00f, big[i] * invHi, 2.0f)
+            val hot = ssPow(0.85f, 1.05f, small[i] * invHi, 2.4f)
             var bump = (small[i] - big[i]) * bumpK
             bump = if (bump <= 0f) 0f else if (bump >= 1f) 1f else bump * sqrt(bump)
-            var spec = m * GLOSS_LEVEL * (0.60f * form + 1.05f * hot + 0.28f * bump)
-            if (spec > 1.15f) spec = 1.15f
+            var spec = m * GLOSS_LEVEL * (0.70f * form + 1.20f * hot + 0.35f * bump)
+            if (spec > 1.30f) spec = 1.30f
 
             val lum = 0.299f * rr + 0.587f * gg + 0.114f * b2
             val satK = 1f + (SAT - 1f) * m
@@ -116,7 +117,7 @@ object Gloss {
             rr *= dk; gg *= dk; b2 *= dk
 
             val s = if (spec > 1f) 1f else spec
-            val a = s * 0.85f
+            val a = s * 0.90f
             rr = 255f - (255f - rr) * (255f - a * 255f) / 255f
             gg = 255f - (255f - gg) * (255f - a * 250f) / 255f
             b2 = 255f - (255f - b2) * (255f - a * 240f) / 255f
