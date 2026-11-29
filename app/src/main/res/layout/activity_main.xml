@@ -5,7 +5,6 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <!-- CAMERA : fullscreen, zero buttons -->
     <FrameLayout
         android:id="@+id/cameraScreen"
         android:layout_width="match_parent"
@@ -33,7 +32,6 @@
             android:textSize="12sp" />
     </FrameLayout>
 
-    <!-- GALLERY : swipe only, one destroy button -->
     <FrameLayout
         android:id="@+id/galleryScreen"
         android:layout_width="match_parent"
@@ -78,7 +76,6 @@
             android:stateListAnimator="@null" />
     </FrameLayout>
 
-    <!-- START : one centered button -->
     <FrameLayout
         android:id="@+id/startScreen"
         android:layout_width="match_parent"
@@ -86,15 +83,30 @@
         android:background="#000000">
 
         <Button
-            android:id="@+id/btnStart"
-            android:layout_width="184dp"
-            android:layout_height="184dp"
-            android:layout_gravity="center"
-            android:background="@drawable/bg_start"
-            android:text="Start"
+            android:id="@+id/btnFront"
+            android:layout_width="220dp"
+            android:layout_height="72dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="180dp"
+            android:background="@drawable/bg_front"
+            android:text="Front Camera"
             android:textAllCaps="false"
-            android:textColor="#241800"
-            android:textSize="30sp"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:stateListAnimator="@null" />
+
+        <Button
+            android:id="@+id/btnBack"
+            android:layout_width="220dp"
+            android:layout_height="72dp"
+            android:layout_gravity="center_horizontal|bottom"
+            android:layout_marginBottom="180dp"
+            android:background="@drawable/bg_back"
+            android:text="Back Camera"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textSize="20sp"
             android:textStyle="bold"
             android:stateListAnimator="@null" />
 
@@ -102,10 +114,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|center_horizontal"
-            android:layout_marginBottom="46dp"
+            android:layout_marginBottom="60dp"
             android:gravity="center"
-            android:text="100% offline · photos live in RAM only\nno internet · no storage · wiped on exit"
-            android:textColor="#66FFFFFF"
+            android:text="100% offline - RAM only - wiped on exit"
+            android:textColor="#55FFFFFF"
             android:textSize="11sp" />
     </FrameLayout>
 </FrameLayout>

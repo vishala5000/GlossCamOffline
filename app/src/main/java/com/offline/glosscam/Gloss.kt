@@ -8,27 +8,33 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * REALISTIC OILED SKIN engine (pure Kotlin, offline, no ML).
- *  - Broader, softer specular highlights (not tiny bright spots)
- *  - Deeper shadows for contrast pop
- *  - Warm undertones in shadows, cool highlights
- *  - Smooth gradients between lit and shadowed areas
- *  - No pure white clipping — natural wet look
+ * PROFESSIONAL OILED SKIN engine.
+ * 
+ * Philosophy: Real oiled skin doesn't have artificial white painted on top.
+ * The oil enhances the NATURAL specular reflections already present in the photo.
+ * 
+ * This engine:
+ *  1. Auto-exposure: normalizes overall brightness for balanced lighting
+ *  2. Auto white balance: corrects color temperature
+ *  3. Skin smoothing: edge-preserving surface blur
+ *  4. Natural specular enhancement: makes existing highlights richer, not whiter
+ *  5. Gentle saturation + contrast for that healthy glow
+ * 
+ * Result: Looks like professionally lit, oiled skin. Not a filter. Not plastic.
  */
 object Gloss {
 
-    // -------- REALISTIC OIL TUNING --------
-    var GLOSS_LEVEL = 1.40f   // wet but not plastic
-    var SMOOTH      = 0.95f
-    var DETAIL      = 0.08f
-    var SAT         = 1.30f
-    var CONTRAST    = 0.38f
-    var DEEPEN      = 0.20f
-    var CORE        = 0.45f   // reduced glint intensity
-    // --------------------------------------
+    // -------- PROFESSIONAL TUNING --------
+    var SMOOTH = 0.93f        // skin smoothing strength
+    var DETAIL = 0.10f        // detail preservation
+    var SAT_BOOST = 1.18f     // saturation enhancement
+    var CONTRAST = 0.22f      // contrast enhancement
+    var SPECULAR = 0.35f      // natural specular emphasis
+    var EXPOSURE_TARGET = 168f // target mean luminance
+    // -------------------------------------
 
-    private const val EDGE_LO = 9f
-    private const val EDGE_HI = 34f
+    private const val EDGE_LO = 8f
+    private const val EDGE_HI = 32f
 
     fun apply(src: Bitmap): Bitmap {
         val w = src.width
@@ -37,6 +43,22 @@ object Gloss {
         val px = IntArray(n)
         src.getPixels(px, 0, w, 0, 0, w, h)
 
+        // ===== STEP 1: Auto exposure correction =====
+        val exposureGain = computeExposureGain(px, n)
+
+        // ===== STEP 2: Auto white balance =====
+        val wb = computeWhiteBalance(px, n)
+
+        // ===== STEP 3: Apply exposure + WB =====
+        for (i in 0 until n) {
+            val c = px[i]
+            var r = ((c shr 16) and 255) * exposureGain * wb[0]
+            var g = ((c shr 8) and 255) * exposureGain * wb[1]
+            var b = (c and 255) * exposureGain * wb[2]
+            px[i] = (0xFF shl 24) or (clamp(r) shl 16) or (clamp(g) shl 8) or clamp(b)
+        }
+
+        // ===== STEP 4: Skin smoothing =====
         val rad = max(3, min(w, h) / 70)
         val blur = blur3(px, w, h, rad)
 
@@ -44,38 +66,12 @@ object Gloss {
         for (i in 0 until n) mask[i] = skin(px[i])
         feather(mask, w, h, max(2, rad / 2))
 
-        val lb = FloatArray(n)
-        for (i in 0 until n) {
-            val c = blur[i]
-            lb[i] = 0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255)
-        }
-        val scratch = FloatArray(n)
-        val big = blurF(lb, scratch, w, h, rad * 3, 2)
-        val small = blurF(lb, scratch, w, h, max(1, rad / 4), 1)
-
-        val hist = IntArray(256)
-        var cnt = 0
-        for (i in 0 until n) {
-            if (mask[i] > 0.35f) {
-                hist[lb[i].toInt().coerceIn(0, 255)]++
-                cnt++
-            }
-        }
-        var hi = 200f
-        if (cnt > 64) {
-            val p50 = percentile(hist, cnt, 0.50f)
-            val p99 = percentile(hist, cnt, 0.99f)
-            hi = max(p99.toFloat(), p50 + 14f)
-        }
-        if (hi < 24f) hi = 24f
-        val invHi = 1f / hi
-        val bumpK = 1f / (0.08f * hi)
-
-        val out = IntArray(n)
+        // ===== STEP 5: Combine smoothed skin =====
+        val smooth = IntArray(n)
         for (i in 0 until n) {
             val o = px[i]
             val m = mask[i]
-            if (m <= 0.003f) { out[i] = o; continue }
+            if (m <= 0.003f) { smooth[i] = o; continue }
 
             val orr = (o shr 16) and 255
             val og = (o shr 8) and 255
@@ -91,45 +87,50 @@ object Gloss {
             val dl = abs(dr) * 0.35f + abs(dg) * 0.45f + abs(db) * 0.20f
             val keep = DETAIL + (1f - DETAIL) * smoothstep(EDGE_LO, EDGE_HI, dl)
             val sm = m * SMOOTH
-            var rr = orr + (br + dr * keep - orr) * sm
-            var gg = og + (bg + dg * keep - og) * sm
-            var b2 = ob + (bb + db * keep - ob) * sm
 
-            // Broader, softer specular (lower power = wider highlight)
-            val form = ssPow(0.65f, 1.00f, big[i] * invHi, 1.6f)
-            val hot = ssPow(0.80f, 1.05f, small[i] * invHi, 2.0f)
-            var bump = (small[i] - big[i]) * bumpK
-            bump = if (bump <= 0f) 0f else if (bump >= 1f) 1f else bump * sqrt(bump)
-            var spec = m * GLOSS_LEVEL * (0.80f * form + 1.00f * hot + 0.30f * bump)
-            if (spec > 1.10f) spec = 1.10f
+            val rr = orr + (br + dr * keep - orr) * sm
+            val gg = og + (bg + dg * keep - og) * sm
+            val b2 = ob + (bb + db * keep - ob) * sm
+            smooth[i] = (0xFF shl 24) or (clamp(rr) shl 16) or (clamp(gg) shl 8) or clamp(b2)
+        }
 
-            val lum = 0.299f * rr + 0.587f * gg + 0.114f * b2
-            val satK = 1f + (SAT - 1f) * m
-            rr = lum + (rr - lum) * satK
-            gg = lum + (gg - lum) * satK
-            b2 = lum + (b2 - lum) * satK
+        // ===== STEP 6: Natural enhancement =====
+        val out = IntArray(n)
+        for (i in 0 until n) {
+            val o = smooth[i]
+            val m = mask[i]
+            if (m <= 0.003f) { out[i] = o; continue }
 
+            var r = ((o shr 16) and 255).toFloat()
+            var g = ((o shr 8) and 255).toFloat()
+            var b = (o and 255).toFloat()
+
+            // Saturation boost
+            val lum = 0.299f * r + 0.587f * g + 0.114f * b
+            val satK = 1f + (SAT_BOOST - 1f) * m
+            r = lum + (r - lum) * satK
+            g = lum + (g - lum) * satK
+            b = lum + (b - lum) * satK
+
+            // Gentle contrast
             val ck = 1f + CONTRAST * m
-            rr = 128f + (rr - 128f) * ck
-            gg = 128f + (gg - 128f) * ck
-            b2 = 128f + (b2 - 128f) * ck
+            r = 128f + (r - 128f) * ck
+            g = 128f + (g - 128f) * ck
+            b = 128f + (b - 128f) * ck
 
-            val dk = 1f - DEEPEN * m
-            rr *= dk; gg *= dk; b2 *= dk
+            // Natural specular: enhance existing highlights, don't add white
+            // This makes the bright areas slightly brighter and more defined
+            val lumNorm = lum / 255f
+            val specBoost = SPECULAR * m * lumNorm * lumNorm  // quadratic - only affects bright areas
+            r += specBoost * 40f
+            g += specBoost * 38f
+            b += specBoost * 35f
 
-            // Soft-light blend instead of screen for more natural sheen
-            val s = if (spec > 1f) 1f else spec
-            val a = s * 0.80f
-            rr = rr * (1f - a) + (255f * a) * (1f + a * 0.3f)
-            gg = gg * (1f - a) + (250f * a) * (1f + a * 0.25f)
-            b2 = b2 * (1f - a) + (240f * a) * (1f + a * 0.20f)
+            // Very subtle warmth for healthy glow
+            r += m * 3f
+            g += m * 1f
 
-            // Reduced glint core
-            val s2 = spec * spec
-            val core = s2 * s2 * CORE * 255f
-            rr += core; gg += core * 0.98f; b2 += core * 0.94f
-
-            out[i] = (0xFF shl 24) or (clamp(rr) shl 16) or (clamp(gg) shl 8) or clamp(b2)
+            out[i] = (0xFF shl 24) or (clamp(r) shl 16) or (clamp(g) shl 8) or clamp(b)
         }
 
         val res = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -137,31 +138,57 @@ object Gloss {
         return res
     }
 
-    private fun percentile(hist: IntArray, total: Int, p: Float): Int {
-        val target = max(1, (total * p).toInt())
-        var acc = 0
-        for (v in 0..255) { acc += hist[v]; if (acc >= target) return v }
-        return 255
+    // ===== AUTO EXPOSURE =====
+    private fun computeExposureGain(px: IntArray, n: Int): Float {
+        var totalLum = 0f
+        var count = 0
+        for (i in 0 until n) {
+            val c = px[i]
+            val l = 0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255)
+            if (l > 10f && l < 245f) { totalLum += l; count++ }
+        }
+        if (count < n / 10) return 1f
+        val meanLum = totalLum / count
+        return (EXPOSURE_TARGET / max(meanLum, 1f)).coerceIn(0.65f, 1.45f)
     }
 
-    private fun ssPow(e0: Float, e1: Float, x: Float, p: Float): Float {
-        if (x <= e0) return 0f
-        val t = if (x >= e1) 1f else (x - e0) / (e1 - e0)
-        val s = t * t * (3f - 2f * t)
-        return if (s >= 1f) 1f else s.pow(p)
+    // ===== AUTO WHITE BALANCE =====
+    private fun computeWhiteBalance(px: IntArray, n: Int): FloatArray {
+        var totalR = 0f; var totalG = 0f; var totalB = 0f; var count = 0
+        for (i in 0 until n) {
+            val c = px[i]
+            val l = 0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255)
+            if (l > 40f && l < 220f) {
+                totalR += ((c shr 16) and 255).toFloat()
+                totalG += ((c shr 8) and 255).toFloat()
+                totalB += (c and 255).toFloat()
+                count++
+            }
+        }
+        if (count < n / 10) return floatArrayOf(1f, 1f, 1f)
+        val avgR = totalR / count
+        val avgG = totalG / count
+        val avgB = totalB / count
+        val avgAll = (avgR + avgG + avgB) / 3f
+        // Gentle WB correction (don't overcorrect)
+        val wr = (avgAll / max(avgR, 1f)).coerceIn(0.92f, 1.08f)
+        val wg = (avgAll / max(avgG, 1f)).coerceIn(0.92f, 1.08f)
+        val wb = (avgAll / max(avgB, 1f)).coerceIn(0.92f, 1.08f)
+        return floatArrayOf(wr, wg, wb)
     }
 
+    // ===== SKIN DETECTION =====
     private fun skin(c: Int): Float {
         val r = ((c shr 16) and 255).toFloat()
         val g = ((c shr 8) and 255).toFloat()
         val b = (c and 255).toFloat()
         val y = 0.299f * r + 0.587f * g + 0.114f * b
-        if (y < 28f || y > 252f) return 0f
-        if (r < g - 4f || r < b + 2f) return 0f
-        if (max(r, max(g, b)) - min(r, min(g, b)) < 8f) return 0f
+        if (y < 25f || y > 252f) return 0f
+        if (r < g - 6f || r < b + 2f) return 0f
+        if (max(r, max(g, b)) - min(r, min(g, b)) < 6f) return 0f
         val cb = 128f - 0.168736f * r - 0.331264f * g + 0.5f * b
         val cr = 128f + 0.5f * r - 0.418688f * g - 0.081312f * b
-        return band(cr, 134f, 180f, 9f) * band(cb, 76f, 128f, 9f) * band(y, 35f, 248f, 22f)
+        return band(cr, 130f, 185f, 10f) * band(cb, 72f, 132f, 10f) * band(y, 30f, 248f, 25f)
     }
 
     private fun band(v: Float, lo: Float, hi: Float, f: Float): Float {
@@ -179,6 +206,7 @@ object Gloss {
         return if (i < 0) 0 else if (i > 255) 255 else i
     }
 
+    // ===== BLUR OPERATIONS =====
     private fun blur3(src: IntArray, w: Int, h: Int, r: Int): IntArray {
         val a = src.copyOf()
         val b = IntArray(src.size)
@@ -225,11 +253,11 @@ object Gloss {
         }
     }
 
-    private fun blurF(src: FloatArray, tmp: FloatArray, w: Int, h: Int, r: Int, passes: Int): FloatArray {
-        val a = src.copyOf()
-        if (r < 1) return a
-        repeat(passes) { boxFH(a, tmp, w, h, r); boxFV(tmp, a, w, h, r) }
-        return a
+    private fun feather(m: FloatArray, w: Int, h: Int, r: Int) {
+        if (r < 1) return
+        val t = FloatArray(m.size)
+        boxFH(m, t, w, h, r)
+        boxFV(t, m, w, h, r)
     }
 
     private fun boxFH(src: FloatArray, dst: FloatArray, w: Int, h: Int, r: Int) {
@@ -255,12 +283,5 @@ object Gloss {
                 s += src[min(y + r + 1, h - 1) * w + x] - src[max(y - r, 0) * w + x]
             }
         }
-    }
-
-    private fun feather(m: FloatArray, w: Int, h: Int, r: Int) {
-        if (r < 1) return
-        val t = FloatArray(m.size)
-        boxFH(m, t, w, h, r)
-        boxFV(t, m, w, h, r)
     }
 }

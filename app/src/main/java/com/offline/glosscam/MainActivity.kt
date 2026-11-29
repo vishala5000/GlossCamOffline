@@ -51,7 +51,6 @@ class MainActivity : ComponentActivity() {
 
     private val INTERVAL_MS = 10_000L
     private val MAX_DIM = 1280
-    private val MIRROR = true
 
     private lateinit var startScreen: FrameLayout
     private lateinit var cameraScreen: FrameLayout
@@ -60,7 +59,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var hud: TextView
     private lateinit var counter: TextView
     private lateinit var pager: ViewPager2
-    private lateinit var btnStart: Button
+    private lateinit var btnFront: Button
+    private lateinit var btnBack: Button
     private lateinit var btnDestroy: Button
 
     private val adapter = PhotoAdapter()
@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
     private var capture: ImageCapture? = null
     private var loop: Job? = null
     private var mode = Mode.START
+    private var usingFront = true
     @Volatile private var busy = false
     private var lastTap = 0L
     private lateinit var camExec: ExecutorService
@@ -75,7 +76,7 @@ class MainActivity : ComponentActivity() {
     private val askPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) enterCamera()
-            else toast("Camera permission is required. Nothing else is used.")
+            else toast("Camera permission is required.")
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,14 +93,16 @@ class MainActivity : ComponentActivity() {
         hud = findViewById(R.id.hud)
         counter = findViewById(R.id.counter)
         pager = findViewById(R.id.pager)
-        btnStart = findViewById(R.id.btnStart)
+        btnFront = findViewById(R.id.btnFront)
+        btnBack = findViewById(R.id.btnBack)
         btnDestroy = findViewById(R.id.btnDestroy)
 
         previewView.scaleType = PreviewView.ScaleType.FILL_CENTER
         previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         camExec = Executors.newSingleThreadExecutor()
 
-        btnStart.setOnClickListener { enterCamera() }
+        btnFront.setOnClickListener { usingFront = true; enterCamera() }
+        btnBack.setOnClickListener { usingFront = false; enterCamera() }
         btnDestroy.setOnClickListener { destroyEverything(true) }
 
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
@@ -203,7 +206,7 @@ class MainActivity : ComponentActivity() {
         Vault.wipe()
         mode = Mode.START
         startScreen.visibility = View.VISIBLE
-        if (showToast) toast("Destroyed. Nothing was ever saved to disk.")
+        if (showToast) toast("Destroyed.")
     }
 
     private fun hasCam(): Boolean =
@@ -227,9 +230,10 @@ class MainActivity : ComponentActivity() {
                     .setFlashMode(ImageCapture.FLASH_MODE_OFF)
                     .build()
                 p.unbindAll()
-                p.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, preview, ic)
+                val camSelector = if (usingFront) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+                p.bindToLifecycle(this, camSelector, preview, ic)
                 capture = ic
-            } catch (t: Throwable) { toast("Front camera unavailable on this device") }
+            } catch (t: Throwable) { toast("Camera unavailable") }
         }, ContextCompat.getMainExecutor(this))
     }
 
@@ -239,7 +243,7 @@ class MainActivity : ComponentActivity() {
             while (isActive && mode == Mode.CAMERA) {
                 delay(INTERVAL_MS)
                 if (mode != Mode.CAMERA) break
-                if (Vault.isFull) { hud.text = "Memory limit reached - swipe up to view"; break }
+                if (Vault.isFull) { hud.text = "Memory full - swipe up"; break }
                 shoot()
             }
         }
@@ -297,7 +301,7 @@ class MainActivity : ComponentActivity() {
         var bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, opts) ?: return null
         val m = Matrix()
         if (rot != 0) m.postRotate(rot.toFloat())
-        if (MIRROR) m.postScale(-1f, 1f)
+        if (usingFront) m.postScale(-1f, 1f)
         if (!m.isIdentity) {
             val nb = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
             if (nb != bmp) { bmp.recycle(); bmp = nb }
@@ -315,7 +319,8 @@ class MainActivity : ComponentActivity() {
 
     private fun updateHud() {
         val c = Vault.count
-        hud.text = if (c == 0) "Auto photo every 10s - swipe up to view" else "$c photos - swipe up to view"
+        val cam = if (usingFront) "Front" else "Back"
+        hud.text = if (c == 0) "$cam cam - auto every 10s - swipe up" else "$cam - $c photos - swipe up"
     }
 
     private fun setCounter(pos: Int) { counter.text = "${pos + 1} / ${Vault.count}" }
