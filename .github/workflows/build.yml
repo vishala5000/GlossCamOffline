@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -26,20 +26,45 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: SDK packages
+      - name: Android SDK (self-healing, no third-party action)
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
-          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          set -e
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK" ]; then SDK="$HOME/android-sdk"; mkdir -p "$SDK"; fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK" > local.properties
+          echo "Using SDK: $SDK"
+          NEED=""
+          if [ ! -f "$SDK/platforms/android-34/android.jar" ]; then NEED="$NEED platforms;android-34"; fi
+          if [ ! -x "$SDK/build-tools/34.0.0/apksigner" ]; then NEED="$NEED build-tools;34.0.0"; fi
+          if [ -n "$NEED" ]; then
+            SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$SM" ] || ! "$SM" --version > /dev/null 2>&1; then
+              echo "Fetching fresh cmdline-tools 22.0 (15859902)"
+              curl -fsSL --retry 3 -o /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
+              rm -rf /tmp/clt "$SDK/cmdline-tools/latest"
+              mkdir -p /tmp/clt "$SDK/cmdline-tools"
+              unzip -q /tmp/clt.zip -d /tmp/clt
+              mv /tmp/clt/cmdline-tools "$SDK/cmdline-tools/latest"
+            fi
+            yes | "$SM" --sdk_root="$SDK" --licenses > /dev/null 2>&1 || true
+            "$SM" --sdk_root="$SDK" $NEED
+          else
+            echo "Preinstalled SDK already has android-34 + build-tools 34.0.0"
+          fi
+          test -f "$SDK/platforms/android-34/android.jar"
+          test -x "$SDK/build-tools/34.0.0/apksigner"
+          echo "SDK OK"
 
-      - name: Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-          cache-disabled: true
+      - name: Gradle 8.7 (direct download)
+        run: |
+          set -e
+          if [ ! -x "$HOME/gradle-8.7/bin/gradle" ]; then
+            curl -fsSL --retry 3 -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.7-bin.zip
+            unzip -q /tmp/gradle.zip -d "$HOME"
+          fi
+          echo "$HOME/gradle-8.7/bin" >> "$GITHUB_PATH"
 
       - name: Build release (unsigned)
         run: gradle --no-daemon --stacktrace :app:assembleRelease
@@ -61,8 +86,6 @@ jobs:
         run: |
           set -e
           BT="$ANDROID_HOME/build-tools/34.0.0"
-          if [ ! -d "$BT" ]; then BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1); fi
-          echo "Build tools: $BT"
           IN=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
           echo "Unsigned APK: $IN"
           "$BT/zipalign" -p -f -v 4 "$IN" aligned.apk > /dev/null
@@ -70,17 +93,18 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs GlossCam-signed.apk
           ls -lh GlossCam-signed.apk
 
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="v${{ github.run_number }}"
+          gh release create "$TAG" GlossCam-signed.apk --title "GlossCam build ${{ github.run_number }}" --notes "Fully offline glossy selfie camera. Signed with apksigner v1+v2+v3." || gh release upload "$TAG" GlossCam-signed.apk --clobber
+
       - name: Upload artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: GlossCam-signed-apk
           path: GlossCam-signed.apk
           if-no-files-found: error
-
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ github.run_number }}
-          name: GlossCam build ${{ github.run_number }}
-          body: Fully offline glossy selfie camera. Signed with apksigner (v1+v2+v3).
-          files: GlossCam-signed.apk
