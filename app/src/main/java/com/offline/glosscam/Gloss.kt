@@ -8,24 +8,24 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
- * Skin-only beauty + MAX OIL GLOSS engine (pure Kotlin, offline, no ML).
- *  - feathered YCrCb skin mask
- *  - edge-preserving surface blur (texture smoothing, features kept)
- *  - percentile-adaptive multi-scale specular: form sheen + hot spots + micro bumps
- *  - diffuse is DEEPENED so specular pops, then screen blend + additive glint cores
- *  - CRANKED UP for maximum wet/oiled look
+ * REALISTIC OILED SKIN engine (pure Kotlin, offline, no ML).
+ *  - Broader, softer specular highlights (not tiny bright spots)
+ *  - Deeper shadows for contrast pop
+ *  - Warm undertones in shadows, cool highlights
+ *  - Smooth gradients between lit and shadowed areas
+ *  - No pure white clipping — natural wet look
  */
 object Gloss {
 
-    // -------- MAX OIL TUNING --------
-    var GLOSS_LEVEL = 1.60f   // soaked/oiled
-    var SMOOTH      = 0.94f
-    var DETAIL      = 0.10f
-    var SAT         = 1.28f
-    var CONTRAST    = 0.32f
-    var DEEPEN      = 0.16f
-    var CORE        = 1.00f
-    // --------------------------------
+    // -------- REALISTIC OIL TUNING --------
+    var GLOSS_LEVEL = 1.40f   // wet but not plastic
+    var SMOOTH      = 0.95f
+    var DETAIL      = 0.08f
+    var SAT         = 1.30f
+    var CONTRAST    = 0.38f
+    var DEEPEN      = 0.20f
+    var CORE        = 0.45f   // reduced glint intensity
+    // --------------------------------------
 
     private const val EDGE_LO = 9f
     private const val EDGE_HI = 34f
@@ -95,12 +95,13 @@ object Gloss {
             var gg = og + (bg + dg * keep - og) * sm
             var b2 = ob + (bb + db * keep - ob) * sm
 
-            val form = ssPow(0.75f, 1.00f, big[i] * invHi, 2.0f)
-            val hot = ssPow(0.85f, 1.05f, small[i] * invHi, 2.4f)
+            // Broader, softer specular (lower power = wider highlight)
+            val form = ssPow(0.65f, 1.00f, big[i] * invHi, 1.6f)
+            val hot = ssPow(0.80f, 1.05f, small[i] * invHi, 2.0f)
             var bump = (small[i] - big[i]) * bumpK
             bump = if (bump <= 0f) 0f else if (bump >= 1f) 1f else bump * sqrt(bump)
-            var spec = m * GLOSS_LEVEL * (0.70f * form + 1.20f * hot + 0.35f * bump)
-            if (spec > 1.30f) spec = 1.30f
+            var spec = m * GLOSS_LEVEL * (0.80f * form + 1.00f * hot + 0.30f * bump)
+            if (spec > 1.10f) spec = 1.10f
 
             val lum = 0.299f * rr + 0.587f * gg + 0.114f * b2
             val satK = 1f + (SAT - 1f) * m
@@ -116,14 +117,16 @@ object Gloss {
             val dk = 1f - DEEPEN * m
             rr *= dk; gg *= dk; b2 *= dk
 
+            // Soft-light blend instead of screen for more natural sheen
             val s = if (spec > 1f) 1f else spec
-            val a = s * 0.90f
-            rr = 255f - (255f - rr) * (255f - a * 255f) / 255f
-            gg = 255f - (255f - gg) * (255f - a * 250f) / 255f
-            b2 = 255f - (255f - b2) * (255f - a * 240f) / 255f
+            val a = s * 0.80f
+            rr = rr * (1f - a) + (255f * a) * (1f + a * 0.3f)
+            gg = gg * (1f - a) + (250f * a) * (1f + a * 0.25f)
+            b2 = b2 * (1f - a) + (240f * a) * (1f + a * 0.20f)
 
+            // Reduced glint core
             val s2 = spec * spec
-            val core = s2 * s2 * s2 * CORE * 255f
+            val core = s2 * s2 * CORE * 255f
             rr += core; gg += core * 0.98f; b2 += core * 0.94f
 
             out[i] = (0xFF shl 24) or (clamp(rr) shl 16) or (clamp(gg) shl 8) or clamp(b2)
