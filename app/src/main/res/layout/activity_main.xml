@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <!-- CAMERA : fullscreen, zero buttons -->
+    <FrameLayout
+        android:id="@+id/cameraScreen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <androidx.camera.view.PreviewView
+            android:id="@+id/preview"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/hud"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="38dp"
+            android:background="#66000000"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:paddingTop="7dp"
+            android:paddingBottom="7dp"
+            android:text=""
+            android:textColor="#F2FFFFFF"
+            android:textSize="12sp" />
+    </FrameLayout>
+
+    <!-- GALLERY : swipe only, one destroy button -->
+    <FrameLayout
+        android:id="@+id/galleryScreen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone">
+
+        <androidx.viewpager2.widget.ViewPager2
+            android:id="@+id/pager"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:id="@+id/counter"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="38dp"
+            android:background="#66000000"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:text=""
+            android:textColor="#F2FFFFFF"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnDestroy"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="40dp"
+            android:background="@drawable/bg_destroy"
+            android:paddingLeft="26dp"
+            android:paddingRight="26dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="14dp"
+            android:text="DESTROY EVERYTHING"
+            android:textColor="#FF7A70"
+            android:textSize="13sp"
+            android:stateListAnimator="@null" />
+    </FrameLayout>
+
+    <!-- START : one centered button -->
+    <FrameLayout
+        android:id="@+id/startScreen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000">
+
+        <Button
+            android:id="@+id/btnStart"
+            android:layout_width="184dp"
+            android:layout_height="184dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_start"
+            android:text="Start"
+            android:textAllCaps="false"
+            android:textColor="#241800"
+            android:textSize="30sp"
+            android:textStyle="bold"
+            android:stateListAnimator="@null" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="46dp"
+            android:gravity="center"
+            android:text="100% offline · photos live in RAM only\nno internet · no storage · wiped on exit"
+            android:textColor="#66FFFFFF"
+            android:textSize="11sp" />
+    </FrameLayout>
+</FrameLayout>
