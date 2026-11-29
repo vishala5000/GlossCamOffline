@@ -26,7 +26,7 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK (self-healing, no third-party action)
+      - name: Android SDK (self-healing)
         run: |
           set -e
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -34,14 +34,12 @@ jobs:
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "sdk.dir=$SDK" > local.properties
-          echo "Using SDK: $SDK"
           NEED=""
           if [ ! -f "$SDK/platforms/android-34/android.jar" ]; then NEED="$NEED platforms;android-34"; fi
           if [ ! -x "$SDK/build-tools/34.0.0/apksigner" ]; then NEED="$NEED build-tools;34.0.0"; fi
           if [ -n "$NEED" ]; then
             SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
             if [ ! -x "$SM" ] || ! "$SM" --version > /dev/null 2>&1; then
-              echo "Fetching fresh cmdline-tools 22.0 (15859902)"
               curl -fsSL --retry 3 -o /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
               rm -rf /tmp/clt "$SDK/cmdline-tools/latest"
               mkdir -p /tmp/clt "$SDK/cmdline-tools"
@@ -50,14 +48,12 @@ jobs:
             fi
             yes | "$SM" --sdk_root="$SDK" --licenses > /dev/null 2>&1 || true
             "$SM" --sdk_root="$SDK" $NEED
-          else
-            echo "Preinstalled SDK already has android-34 + build-tools 34.0.0"
           fi
           test -f "$SDK/platforms/android-34/android.jar"
           test -x "$SDK/build-tools/34.0.0/apksigner"
           echo "SDK OK"
 
-      - name: Gradle 8.7 (direct download)
+      - name: Gradle 8.7
         run: |
           set -e
           if [ ! -x "$HOME/gradle-8.7/bin/gradle" ]; then
@@ -65,6 +61,17 @@ jobs:
             unzip -q /tmp/gradle.zip -d "$HOME"
           fi
           echo "$HOME/gradle-8.7/bin" >> "$GITHUB_PATH"
+
+      - name: Maven Central via Google mirror (avoids runner-IP 403/429)
+        run: |
+          set -e
+          mkdir -p "$HOME/.gradle/init.d"
+          cp .github/gradle/maven_central_mirror.gradle "$HOME/.gradle/init.d/"
+          P="org/jetbrains/kotlin/kotlin-stdlib/1.9.24/kotlin-stdlib-1.9.24.pom"
+          echo -n "repo.maven.apache.org -> "
+          curl -s -o /dev/null -w "%{http_code}\n" "https://repo.maven.apache.org/maven2/$P" || true
+          echo -n "google GCS mirror     -> "
+          curl -s -o /dev/null -w "%{http_code}\n" "https://maven-central.storage-download.googleapis.com/maven2/$P" || true
 
       - name: Build release (unsigned)
         run: gradle --no-daemon --stacktrace :app:assembleRelease
@@ -76,10 +83,8 @@ jobs:
           set -e
           if [ -n "$SIGNING_KEY_B64" ]; then
             printf '%s' "$SIGNING_KEY_B64" | base64 -d > app.jks
-            echo "Using persistent signing key."
           else
             keytool -genkeypair -v -keystore app.jks -storetype JKS -alias glosscam -keyalg RSA -keysize 2048 -validity 10950 -storepass android123 -keypass android123 -dname "CN=GlossCam, OU=Offline, O=Offline, L=NA, ST=NA, C=US"
-            echo "Generated fresh one-time signing key."
           fi
 
       - name: zipalign + apksigner
@@ -87,7 +92,6 @@ jobs:
           set -e
           BT="$ANDROID_HOME/build-tools/34.0.0"
           IN=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
-          echo "Unsigned APK: $IN"
           "$BT/zipalign" -p -f -v 4 "$IN" aligned.apk > /dev/null
           "$BT/apksigner" sign --ks app.jks --ks-pass pass:android123 --key-pass pass:android123 --ks-key-alias glosscam --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out GlossCam-signed.apk aligned.apk
           "$BT/apksigner" verify --verbose --print-certs GlossCam-signed.apk
@@ -99,7 +103,7 @@ jobs:
         run: |
           set -e
           TAG="v${{ github.run_number }}"
-          gh release create "$TAG" GlossCam-signed.apk --title "GlossCam build ${{ github.run_number }}" --notes "Fully offline glossy selfie camera. Signed with apksigner v1+v2+v3." || gh release upload "$TAG" GlossCam-signed.apk --clobber
+          gh release create "$TAG" GlossCam-signed.apk --title "GlossCam build ${{ github.run_number }}" --notes "Offline glossy selfie camera. apksigner v1+v2+v3." || gh release upload "$TAG" GlossCam-signed.apk --clobber
 
       - name: Upload artifact
         continue-on-error: true
