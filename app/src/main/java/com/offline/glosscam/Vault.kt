@@ -2,42 +2,23 @@ package com.offline.glosscam
 
 import android.graphics.Bitmap
 
-/**
- * RAM-ONLY photo vault. Nothing is ever written to disk, cache, media store or network.
- * wipe() drops every reference instantly; the GC reclaims the native pixel memory.
- */
+/** RAM-only vault with a real NATIVE pixel budget (API 26+ pixels are off the Java heap). */
 object Vault {
-
     private val lock = Any()
     private val items = ArrayList<Bitmap>()
+    private var bytes = 0L
     private const val HARD_CAP = 60
+    private const val BUDGET = 128L * 1024L * 1024L   // ~25 photos at 1280px
 
-    val count: Int
-        get() = synchronized(lock) { items.size }
-
+    val count: Int get() = synchronized(lock) { items.size }
     fun at(i: Int): Bitmap? = synchronized(lock) { items.getOrNull(i) }
-
-    val isFull: Boolean
-        get() = synchronized(lock) {
-            val rt = Runtime.getRuntime()
-            val used = rt.totalMemory() - rt.freeMemory()
-            items.size >= HARD_CAP || used > (rt.maxMemory() * 0.42).toLong()
-        }
+    val isFull: Boolean get() = synchronized(lock) { items.size >= HARD_CAP || bytes >= BUDGET }
 
     fun add(b: Bitmap): Boolean = synchronized(lock) {
-        val rt = Runtime.getRuntime()
-        val used = rt.totalMemory() - rt.freeMemory()
-        val limit = (rt.maxMemory() * 0.45).toLong()
-        if (items.size >= HARD_CAP || used + b.allocationByteCount > limit) {
-            b.recycle()
-            return false
-        }
-        items.add(b)
-        true
+        val sz = b.allocationByteCount.toLong()
+        if (items.size >= HARD_CAP || bytes + sz > BUDGET) { b.recycle(); return false }
+        items.add(b); bytes += sz; true
     }
 
-    fun wipe() = synchronized(lock) {
-        items.clear()
-        System.gc()
-    }
+    fun wipe() = synchronized(lock) { items.clear(); bytes = 0L; System.gc() }
 }
